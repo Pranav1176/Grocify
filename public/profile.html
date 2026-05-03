@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Grocify</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <nav class="navbar" id="main-nav"></nav>
+  <div class="page-header"><div class="container"><h1 class="section-title">My Profile</h1></div></div>
+  <section style="padding:24px 0 80px">
+    <div class="container" style="max-width:600px">
+      <div class="card p-3 animate-fade-in-up" id="profileCard">
+        <div class="text-center mb-3">
+          <div style="width:80px;height:80px;border-radius:50%;background:var(--primary-gradient);display:flex;align-items:center;justify-content:center;margin:0 auto 12px;color:#fff;font-size:2rem;font-weight:800" id="avatar">P</div>
+        </div>
+        <form id="profileForm">
+          <div class="form-group"><label class="form-label">Full Name</label><input type="text" class="form-input" id="pName"></div>
+          <div class="form-group"><label class="form-label">Email</label><input type="email" class="form-input" id="pEmail" disabled style="opacity:0.6"></div>
+          <div class="form-group"><label class="form-label">Mobile</label><input type="tel" class="form-input" id="pMobile"></div>
+          <div class="form-group"><label class="form-label">Address</label><input type="text" class="form-input" id="pAddress"></div>
+          <button type="submit" class="btn btn-primary w-full">Save Changes</button>
+        </form>
+        <hr style="margin:24px 0;border:none;border-top:1px solid var(--border)">
+        <button onclick="logout()" class="btn btn-danger w-full">Logout</button>
+      </div>
+    </div>
+  </section>
+  <script src="/js/app.js"></script>
+  <script>
+    renderNavbar('profile');
+    if (!isLoggedIn()) { window.location.href = '/login'; }
+
+    (async () => {
+      try {
+        const u = await apiFetch('/api/auth/me');
+        document.getElementById('avatar').textContent = (u.User_Name||'U')[0].toUpperCase();
+        document.getElementById('pName').value = u.User_Name || '';
+        document.getElementById('pEmail').value = u.Email || '';
+        document.getElementById('pMobile').value = u.mobile_no || '';
+        document.getElementById('pAddress').value = u.Address || '';
+      } catch(e) { showToast('Failed to load profile', 'error'); }
+    })();
+
+    document.getElementById('profileForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await apiFetch('/api/profile', { method: 'PUT', body: JSON.stringify({
+          User_Name: document.getElementById('pName').value,
+          mobile_no: document.getElementById('pMobile').value,
+          Address: document.getElementById('pAddress').value
+        })});
+        const user = getUser();
+        user.name = document.getElementById('pName').value;
+        localStorage.setItem('grocery_user', JSON.stringify(user));
+        showToast('Profile updated!', 'success');
+      } catch(e) { showToast(e.message, 'error'); }
+    });
+  </script>
+</body>
+</html>

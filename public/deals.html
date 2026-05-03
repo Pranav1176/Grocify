@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Grocify</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <nav class="navbar" id="main-nav"></nav>
+  <div class="page-header" style="background:linear-gradient(135deg,#f0fdf4,#dcfce7);padding-bottom:32px;border-bottom:1px solid var(--border)">
+    <div class="container text-center">
+      <h1 class="section-title">🔥 Today's Best Deals</h1>
+      <p class="section-subtitle" style="margin-bottom:24px">Compare prices across vendors and save big</p>
+      <div class="search-filters">
+        <button class="filter-chip active" onclick="filterDeals('all',this)">All Deals</button>
+        <button class="filter-chip" onclick="filterDeals('active',this)">Active</button>
+        <button class="filter-chip" onclick="filterDeals('expired',this)">Expired</button>
+        <select class="form-input" style="width:auto;padding:8px 16px;border-radius:9999px" id="dealSort" onchange="loadDeals()">
+          <option value="discount_desc">Highest Discount</option>
+          <option value="price_asc">Lowest Price</option>
+          <option value="price_desc">Highest Price</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <section class="section" style="padding-top:32px">
+    <div class="container">
+      <div id="bestDealsSection" class="mb-3">
+        <h2 style="font-weight:700;margin-bottom:16px">⭐ Best Prices</h2>
+        <div class="grid grid-4" id="bestDealsGrid"></div>
+      </div>
+      <h2 style="font-weight:700;margin-bottom:16px;margin-top:40px">All Deals</h2>
+      <div class="grid grid-3" id="dealsGrid"></div>
+    </div>
+  </section>
+  <script src="/js/app.js"></script>
+  <script>
+    renderNavbar('deals');
+    let dealFilter = 'all';
+    function filterDeals(f, el) {
+      dealFilter = f;
+      document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+      if (el) el.classList.add('active');
+      loadDeals();
+    }
+
+    (async () => {
+      // Load best deals
+      try {
+        const best = await apiFetch('/api/deals/best');
+        document.getElementById('bestDealsGrid').innerHTML = best.map(b => `
+          <div class="card product-card animate-fade-in-up" style="border:2px solid var(--primary)">
+            <span class="product-badge badge-best">⭐ Best Price</span>
+            <img src="${b.image_url || 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=400'}" class="card-img" alt="${b.Product_name}">
+            <div class="card-body">
+              <div class="card-title">${b.Product_name}</div>
+              <div class="text-secondary" style="font-size:0.85rem;margin-bottom:8px">${b.brand} · ${b.Category}</div>
+              <div style="font-size:0.85rem;font-weight:600;color:var(--primary);background:var(--primary-gradient);-webkit-background-clip:text;-webkit-text-fill-color:transparent">
+                🛒 Market: ${b.Vendor_name||'Multiple Vendors'} ${b.vendor_location ? `(${b.vendor_location})` : ''}
+              </div>
+              <div style="margin-top:8px">
+                <span class="product-price">${formatPrice(b.Best_price)}</span>
+                ${b.original_price > b.Best_price ? `<span class="product-old-price">${formatPrice(b.original_price)}</span>` : ''}
+              </div>
+              <button class="btn btn-primary btn-sm w-full mt-2" onclick='addToCart(${JSON.stringify({product_id:b.Product_id,name:b.Product_name,brand:b.brand,price:Number(b.Best_price),image:b.image_url})})'>Add to Cart</button>
+            </div>
+          </div>`).join('');
+      } catch(e) { console.error(e); }
+      loadDeals();
+    })();
+
+    async function loadDeals() {
+      const grid = document.getElementById('dealsGrid');
+      showSkeletons(grid, 6);
+      const sort = document.getElementById('dealSort').value;
+      let url = `/api/deals?sort=${sort}`;
+      if (dealFilter === 'active') url += '&active=true';
+      if (dealFilter === 'expired') url += '&active=false';
+      try {
+        const deals = await apiFetch(url);
+        const now = new Date();
+        grid.innerHTML = deals.map((d, i) => {
+          const end = new Date(d.End_date);
+          const isExpired = end < now;
+          const final = (d.Price - d.Price * d.Discount / 100).toFixed(2);
+          const daysLeft = Math.max(0, Math.ceil((end - now) / 86400000));
+          return `<div class="card deal-card ${isExpired?'deal-expired':''} animate-fade-in-up" style="animation-delay:${i*0.05}s">
+            <span class="product-badge badge-discount">-${d.Discount}%</span>
+            <img src="${d.image_url || 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=400'}" class="card-img" alt="${d.Product_name}">
+            <div class="card-body">
+              <div class="card-title">${d.Product_name || 'Product #'+d.Product_id}</div>
+              <div class="text-secondary" style="font-size:0.85rem;margin-bottom:8px">${d.brand||''}</div>
+              <div style="font-size:0.85rem;font-weight:600;color:var(--primary)">
+                🛒 Market: ${d.Vendor_name||d.Vendor_id} ${d.vendor_location ? `(${d.vendor_location})` : ''}
+              </div>
+              <div style="margin-top:8px"><span class="product-price">₹${final}</span><span class="product-old-price">₹${d.Price}</span></div>
+              <div style="margin-top:8px;font-size:0.8rem" class="${isExpired?'text-danger':'text-secondary'}">
+                ${isExpired ? '❌ Expired' : `⏰ ${daysLeft} days left`}
+              </div>
+              ${!isExpired ? `<button class="btn btn-primary btn-sm w-full mt-2" onclick='addToCart(${JSON.stringify({product_id:d.Product_id,name:d.Product_name||"Product",brand:d.brand||"",price:Number(final),image:d.image_url})})'>Add to Cart</button>` : ''}
+            </div></div>`;
+        }).join('');
+      } catch(e) { grid.innerHTML = '<p class="text-danger">Failed to load deals</p>'; }
+    }
+  </script>
+</body>
+</html>

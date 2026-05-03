@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Grocify</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <nav class="navbar" id="main-nav"></nav>
+  <div class="admin-layout">
+    <aside class="admin-sidebar" id="sidebar">
+      <div class="sidebar-menu">
+        <a href="#" class="active">🔥 My Deals</a>
+      </div>
+    </aside>
+    <main class="admin-main" id="vendorMain">
+      <div class="flex items-center justify-between mb-3">
+        <h2 style="font-weight:800">Manage My Deals</h2>
+        <button class="btn btn-primary" onclick="addDeal()">+ Add Deal</button>
+      </div>
+      <div class="table-container">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>ID</th><th>Product</th><th>Original Price</th><th>Discount</th><th>Final Price</th><th>Period</th><th>Status</th><th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="dealsTbody"></tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+
+  <!-- CRUD Modal -->
+  <div class="modal-overlay" id="crudModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="modalTitle">Add Deal</h3><button class="modal-close" onclick="closeModal('crudModal')">&times;</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="closeModal('crudModal')">Cancel</button>
+        <button class="btn btn-primary" id="modalSave">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/app.js"></script>
+  <script>
+    renderNavbar('vendor');
+    const user = getUser();
+    if (!isLoggedIn() || !isVendor()) { 
+      showToast('Vendor access required', 'error'); 
+      setTimeout(()=>window.location.href='/login', 1000); 
+    }
+
+    async function loadVendorDeals() {
+      const tbody = document.getElementById('dealsTbody');
+      tbody.innerHTML = '<tr><td colspan="8" class="text-center">Loading...</td></tr>';
+      try {
+        const deals = await apiFetch(`/api/deals?vendor_id=${user.vendor_id}`);
+        const now = new Date();
+        if (deals.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="8" class="text-center">No deals found. Create your first deal!</td></tr>';
+          return;
+        }
+        tbody.innerHTML = deals.map(d => {
+          const end = new Date(d.End_date); 
+          const expired = end < now; 
+          const final = (d.Price - d.Price * d.Discount / 100).toFixed(2);
+          return `<tr style="${expired?'opacity:0.6':''}">
+            <td>#${d.Deal_id}</td>
+            <td style="font-weight:600">${d.Product_name||'Product '+d.Product_id}</td>
+            <td>₹${d.Price}</td>
+            <td><span class="badge badge-cancelled">-${d.Discount}%</span></td>
+            <td style="font-weight:700;color:var(--primary)">₹${final}</td>
+            <td style="font-size:0.8rem">${d.Start_date?.slice(0,10)||''} → ${d.End_date?.slice(0,10)||''}</td>
+            <td>${expired?'<span class="badge badge-cancelled">Expired</span>':'<span class="badge badge-delivered">Active</span>'}</td>
+            <td>
+              <button class="btn btn-sm btn-secondary" onclick='editDeal(${JSON.stringify(d).replace(/'/g,"&#39;")})'>Edit</button> 
+              <button class="btn btn-sm btn-danger" onclick="deleteDeal(${d.Deal_id})">Delete</button>
+            </td>
+          </tr>`;
+        }).join('');
+      } catch(e) { tbody.innerHTML = `<tr><td colspan="8" class="text-danger">${e.message}</td></tr>`; }
+    }
+
+    function dealForm(d={}) {
+      return `
+        <div class="form-group"><label class="form-label">Product ID</label><input type="number" class="form-input" id="mDProd" value="${d.Product_id||''}" required></div>
+        <div class="form-group"><label class="form-label">Original Price (₹)</label><input type="number" class="form-input" id="mDPrice" value="${d.Price||''}" step="0.01" required></div>
+        <div class="form-group"><label class="form-label">Discount %</label><input type="number" class="form-input" id="mDDisc" value="${d.Discount||''}" min="0" max="100" required></div>
+        <div class="form-group"><label class="form-label">Start Date</label><input type="date" class="form-input" id="mDStart" value="${(d.Start_date||'').slice(0,10)}" required></div>
+        <div class="form-group"><label class="form-label">End Date</label><input type="date" class="form-input" id="mDEnd" value="${(d.End_date||'').slice(0,10)}" required></div>
+      `;
+    }
+
+    function getDealFormData() {
+      return {
+        Product_id: document.getElementById('mDProd').value,
+        Price: document.getElementById('mDPrice').value,
+        Discount: document.getElementById('mDDisc').value,
+        Start_date: document.getElementById('mDStart').value,
+        End_date: document.getElementById('mDEnd').value
+      };
+    }
+
+    window.addDeal = function() {
+      document.getElementById('modalTitle').textContent = 'Add New Deal';
+      document.getElementById('modalBody').innerHTML = dealForm();
+      document.getElementById('modalSave').onclick = async () => {
+        try {
+          await apiFetch('/api/deals', { method: 'POST', body: JSON.stringify(getDealFormData()) });
+          closeModal('crudModal'); 
+          showToast('Deal created successfully', 'success'); 
+          loadVendorDeals();
+        } catch(e) { showToast(e.message, 'error'); }
+      };
+      openModal('crudModal');
+    };
+
+    window.editDeal = function(d) {
+      document.getElementById('modalTitle').textContent = 'Edit Deal';
+      document.getElementById('modalBody').innerHTML = dealForm(d);
+      document.getElementById('modalSave').onclick = async () => {
+        try {
+          await apiFetch(`/api/deals/${d.Deal_id}`, { method: 'PUT', body: JSON.stringify(getDealFormData()) });
+          closeModal('crudModal'); 
+          showToast('Deal updated successfully', 'success'); 
+          loadVendorDeals();
+        } catch(e) { showToast(e.message, 'error'); }
+      };
+      openModal('crudModal');
+    };
+
+    window.deleteDeal = async function(id) {
+      if(!confirm('Are you sure you want to delete this deal?')) return;
+      try {
+        await apiFetch(`/api/deals/${id}`, { method: 'DELETE' });
+        showToast('Deal deleted', 'success');
+        loadVendorDeals();
+      } catch(e) { showToast(e.message, 'error'); }
+    };
+
+    // Initialize
+    loadVendorDeals();
+  </script>
+</body>
+</html>

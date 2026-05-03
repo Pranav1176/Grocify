@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Grocify</title>
+  <meta name="description"
+    content="Compare grocery prices across vendors and find the best deals. Save money on everyday essentials.">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+
+<body>
+  <nav class="navbar" id="main-nav"></nav>
+
+  <section class="hero">
+    <div class="container hero-content">
+      <div class="hero-text animate-fade-in-up">
+        <h1>Find the <span>Best Grocery Deals</span> Near You</h1>
+        <p>Compare prices from multiple vendors, discover amazing discounts, and save money on your everyday grocery
+          shopping.</p>
+        <div class="hero-actions">
+          <a href="/products" class="btn btn-primary btn-lg">Browse Products</a>
+          <a href="/deals" class="btn btn-outline btn-lg">View Deals</a>
+        </div>
+        <div class="hero-stats">
+          <div class="stat-item">
+            <div class="stat-value" id="statProducts">0</div>
+            <div class="stat-label">Products</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-value" id="statVendors">0</div>
+            <div class="stat-label">Vendors</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-value" id="statDeals">0</div>
+            <div class="stat-label">Active Deals</div>
+          </div>
+        </div>
+      </div>
+      <div class="hero-visual animate-fade-in-up delay-2">
+        <img src="https://images.unsplash.com/photo-1542838132-92c53300491e?w=600&q=80" alt="Fresh groceries"
+          class="hero-img">
+      </div>
+    </div>
+  </section>
+
+  <section class="section" style="background:var(--surface)">
+    <div class="container text-center">
+      <h2 class="section-title">Shop by Category</h2>
+      <p class="section-subtitle">Browse our wide range of grocery categories</p>
+      <div class="grid grid-4" id="categoryGrid"></div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h2 class="section-title">🔥 Hot Deals</h2>
+          <p class="text-secondary">Don't miss these limited-time offers</p>
+        </div>
+        <a href="/deals" class="btn btn-outline">View All</a>
+      </div>
+      <div class="grid grid-4" id="featuredDeals"></div>
+    </div>
+  </section>
+
+  <section class="section" style="background:var(--surface)">
+    <div class="container text-center">
+      <h2 class="section-title">How It Works</h2>
+      <p class="section-subtitle">Save money in 3 simple steps</p>
+      <div class="grid grid-3">
+        <div class="card animate-fade-in-up delay-1">
+          <div class="card-body text-center" style="padding:40px 24px">
+            <div class="category-icon" style="margin:0 auto 16px;font-size:2rem">🔍</div>
+            <h3 style="margin-bottom:8px">Search Products</h3>
+            <p class="text-secondary">Browse thousands of grocery items from top brands</p>
+          </div>
+        </div>
+        <div class="card animate-fade-in-up delay-2">
+          <div class="card-body text-center" style="padding:40px 24px">
+            <div class="category-icon" style="margin:0 auto 16px;font-size:2rem">📊</div>
+            <h3 style="margin-bottom:8px">Compare Prices</h3>
+            <p class="text-secondary">See prices from multiple vendors side by side</p>
+          </div>
+        </div>
+        <div class="card animate-fade-in-up delay-3">
+          <div class="card-body text-center" style="padding:40px 24px">
+            <div class="category-icon" style="margin:0 auto 16px;font-size:2rem">💰</div>
+            <h3 style="margin-bottom:8px">Save Money</h3>
+            <p class="text-secondary">Get the best deals and save on every purchase</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <div class="nav-logo" style="font-size:1.3rem;color:var(--primary)">🌿 Grocify</div>
+          <p>Your one-stop platform for comparing grocery prices and finding the best deals from trusted vendors.</p>
+        </div>
+        <div class="footer-col">
+          <h4>Quick Links</h4><a href="/products">Products</a><a href="/deals">Deals</a><a href="/cart">Cart</a>
+        </div>
+        <div class="footer-col">
+          <h4>Account</h4><a href="/login">Login</a><a href="/register">Register</a><a href="/orders">Orders</a>
+        </div>
+        <div class="footer-col">
+          <h4>Support</h4><a href="#">Help Center</a><a href="#">Contact Us</a><a href="#">FAQ</a>
+        </div>
+      </div>
+      <div class="footer-bottom">&copy; 2026 Grocify. All rights reserved. | Made with 💚</div>
+    </div>
+  </footer>
+
+  <script src="/js/app.js"></script>
+  <script>
+    renderNavbar('home');
+    const catEmojis = { Grains: '🌾', Oil: '🫒', Dairy: '🥛', Sweeteners: '🍯', Pulses: '🫘', Beverages: '🍵', Snacks: '🍫', Spreads: '🥜' };
+
+    (async () => {
+      try {
+        const [products, deals, vendors] = await Promise.all([
+          apiFetch('/api/products'), apiFetch('/api/deals?active=true'), apiFetch('/api/vendors')
+        ]);
+        animateCounter('statProducts', products.length);
+        animateCounter('statVendors', vendors.length);
+        animateCounter('statDeals', deals.length);
+
+        const cats = [...new Set(products.map(p => p.Category))];
+        document.getElementById('categoryGrid').innerHTML = cats.map(c =>
+          `<a href="/products?category=${c}" class="card category-card"><div class="category-icon">${catEmojis[c] || '🛒'}</div><h3>${c}</h3><p class="text-secondary">${products.filter(p => p.Category === c).length} items</p></a>`
+        ).join('');
+
+        document.getElementById('featuredDeals').innerHTML = deals.slice(0, 4).map(d => {
+          const final = (d.Price - d.Price * d.Discount / 100).toFixed(2);
+          return `<div class="card product-card deal-card animate-fade-in-up">
+            <span class="product-badge badge-discount">-${d.Discount}%</span>
+            <img src="${d.image_url || 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=400'}" class="card-img" alt="${d.Product_name}">
+            <div class="card-body">
+              <div class="card-title">${d.Product_name || 'Product'}</div>
+              <div style="font-size:0.85rem;font-weight:600;color:var(--primary);margin-bottom:8px">
+                🛒 Market: ${d.Vendor_name} ${d.vendor_location ? `(${d.vendor_location})` : ''}
+              </div>
+              <div style="margin-top:8px"><span class="product-price">₹${final}</span><span class="product-old-price">₹${d.Price}</span></div>
+              <button class="btn btn-primary btn-sm w-full mt-2" onclick='addToCart(${JSON.stringify({ product_id: d.Product_id, name: d.Product_name, brand: d.brand || "", price: Number(final), image: d.image_url })})'>Add to Cart</button>
+            </div></div>`;
+        }).join('');
+      } catch (e) { console.error(e); }
+    })();
+
+    function animateCounter(id, target) {
+      const el = document.getElementById(id); let current = 0;
+      const step = Math.ceil(target / 30);
+      const timer = setInterval(() => { current += step; if (current >= target) { current = target; clearInterval(timer); } el.textContent = current; }, 30);
+    }
+  </script>
+</body>
+
+</html>

@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Grocify</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <nav class="navbar" id="main-nav"></nav>
+  <div class="admin-layout">
+    <aside class="admin-sidebar" id="sidebar">
+      <div class="sidebar-menu">
+        <a href="#" class="active" onclick="switchTab('overview',this)">📊 Overview</a>
+        <a href="#" onclick="switchTab('users',this)">👥 Users</a>
+        <a href="#" onclick="switchTab('products',this)">📦 Products</a>
+        <a href="#" onclick="switchTab('vendors',this)">🏪 Vendors</a>
+        <a href="#" onclick="switchTab('deals',this)">🔥 Deals</a>
+        <a href="#" onclick="switchTab('orders',this)">🛒 Orders</a>
+        <a href="#" onclick="switchTab('analytics',this)">📈 Analytics</a>
+      </div>
+    </aside>
+    <main class="admin-main" id="adminMain"></main>
+  </div>
+
+  <!-- CRUD Modal -->
+  <div class="modal-overlay" id="crudModal">
+    <div class="modal">
+      <div class="modal-header"><h3 id="modalTitle">Add Item</h3><button class="modal-close" onclick="closeModal('crudModal')">&times;</button></div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-footer"><button class="btn btn-secondary" onclick="closeModal('crudModal')">Cancel</button><button class="btn btn-primary" id="modalSave">Save</button></div>
+    </div>
+  </div>
+
+  <script src="/js/app.js"></script>
+  <script>
+    renderNavbar('admin');
+    if (!isLoggedIn() || !isAdmin()) { showToast('Admin access required','error'); setTimeout(()=>window.location.href='/login',1000); }
+
+    let charts = {};
+    function switchTab(tab, el) {
+      if(el){document.querySelectorAll('.sidebar-menu a').forEach(a=>a.classList.remove('active'));el.classList.add('active');}
+      const m = document.getElementById('adminMain');
+      Object.values(charts).forEach(c=>{try{c.destroy()}catch(e){}});
+      charts = {};
+      switch(tab) {
+        case 'overview': loadOverview(m); break;
+        case 'users': loadUsers(m); break;
+        case 'products': loadAdminProducts(m); break;
+        case 'vendors': loadVendors(m); break;
+        case 'deals': loadAdminDeals(m); break;
+        case 'orders': loadAdminOrders(m); break;
+        case 'analytics': loadAnalytics(m); break;
+      }
+    }
+    switchTab('overview');
+
+    // ===== OVERVIEW =====
+    async function loadOverview(m) {
+      m.innerHTML = '<h2 style="font-weight:800;margin-bottom:24px">Dashboard Overview</h2><div class="kpi-grid" id="kpiGrid"></div><div class="grid grid-2" style="margin-top:24px"><div class="chart-container"><h3>Revenue by Month</h3><canvas id="revenueChart"></canvas></div><div class="chart-container"><h3>Category Distribution</h3><canvas id="catChart"></canvas></div></div>';
+      try {
+        const s = await apiFetch('/api/analytics/summary');
+        document.getElementById('kpiGrid').innerHTML = [
+          kpi('💰','Total Revenue',formatPrice(s.totalRevenue),'#dcfce7','#166534'),
+          kpi('🛒','Orders',''+s.totalOrders,'#dbeafe','#1e40af'),
+          kpi('📦','Products',''+s.totalProducts,'#fef3c7','#92400e'),
+          kpi('👥','Users',''+s.totalUsers,'#e0e7ff','#3730a3'),
+          kpi('🏪','Vendors',''+s.totalVendors,'#dcfce7','#166534'),
+          kpi('🔥','Active Deals',''+s.activeDeals,'#fee2e2','#991b1b'),
+          kpi('⚠️','Low Stock',''+s.lowStock,'#fef3c7','#92400e'),
+        ].join('');
+
+        const rev = await apiFetch('/api/analytics/revenue-chart');
+        charts.rev = new Chart(document.getElementById('revenueChart'),{type:'bar',data:{labels:rev.map(r=>r.month),datasets:[{label:'Revenue (₹)',data:rev.map(r=>r.revenue),backgroundColor:'rgba(22,163,74,0.7)',borderRadius:8}]},options:{responsive:true,plugins:{legend:{display:false}}}});
+
+        const cat = await apiFetch('/api/analytics/category-distribution');
+        charts.cat = new Chart(document.getElementById('catChart'),{type:'doughnut',data:{labels:cat.map(c=>c.Category),datasets:[{data:cat.map(c=>c.count),backgroundColor:['#16a34a','#3b82f6','#f59e0b','#ef4444','#8b5cf6','#ec4899','#14b8a6','#f97316']}]},options:{responsive:true}});
+      } catch(e) { m.innerHTML += '<p class="text-danger">'+e.message+'</p>'; }
+    }
+    function kpi(icon,label,value,bg,color) {
+      return `<div class="kpi-card"><div class="kpi-icon" style="background:${bg};font-size:1.5rem">${icon}</div><div class="kpi-value" style="color:${color}">${value}</div><div class="kpi-label">${label}</div></div>`;
+    }
+
+    // ===== USERS =====
+    async function loadUsers(m) {
+      m.innerHTML = '<div class="flex items-center justify-between mb-3"><h2 style="font-weight:800">Manage Users</h2></div><div class="table-container"><table class="data-table" id="usersTable"><thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Mobile</th><th>Address</th><th>Role</th><th>Actions</th></tr></thead><tbody></tbody></table></div>';
+      try {
+        const users = await apiFetch('/api/users');
+        document.querySelector('#usersTable tbody').innerHTML = users.map(u => `<tr>
+          <td>${u.User_ID}</td><td style="font-weight:600">${u.User_Name}</td><td>${u.Email}</td><td>${u.mobile_no}</td><td>${u.Address}</td>
+          <td><span class="badge ${u.role==='admin'?'badge-delivered':'badge-confirmed'}">${u.role}</span></td>
+          <td><button class="btn btn-sm btn-secondary" onclick='editUser(${JSON.stringify(u)})'>${ICONS.edit}</button> <button class="btn btn-sm btn-danger" onclick="deleteUser(${u.User_ID})">${ICONS.trash}</button></td>
+        </tr>`).join('');
+      } catch(e) { m.innerHTML += '<p class="text-danger">'+e.message+'</p>'; }
+    }
+    window.editUser = function(u) {
+      document.getElementById('modalTitle').textContent = 'Edit User';
+      document.getElementById('modalBody').innerHTML = `
+        <div class="form-group"><label class="form-label">Name</label><input class="form-input" id="mName" value="${u.User_Name}"></div>
+        <div class="form-group"><label class="form-label">Email</label><input class="form-input" id="mEmail" value="${u.Email}"></div>
+        <div class="form-group"><label class="form-label">Mobile</label><input class="form-input" id="mMobile" value="${u.mobile_no}"></div>
+        <div class="form-group"><label class="form-label">Address</label><input class="form-input" id="mAddress" value="${u.Address}"></div>
+        <div class="form-group"><label class="form-label">Role</label><select class="form-input" id="mRole"><option ${u.role==='customer'?'selected':''}>customer</option><option ${u.role==='admin'?'selected':''}>admin</option></select></div>`;
+      document.getElementById('modalSave').onclick = async () => {
+        try {
+          await apiFetch(`/api/users/${u.User_ID}`,{method:'PUT',body:JSON.stringify({User_Name:document.getElementById('mName').value,Email:document.getElementById('mEmail').value,mobile_no:document.getElementById('mMobile').value,Address:document.getElementById('mAddress').value,role:document.getElementById('mRole').value})});
+          closeModal('crudModal'); showToast('User updated','success'); switchTab('users');
+        } catch(e) { showToast(e.message,'error'); }
+      };
+      openModal('crudModal');
+    };
+    window.deleteUser = async function(id) { if(!confirm('Delete this user?'))return; try{await apiFetch(`/api/users/${id}`,{method:'DELETE'});showToast('User deleted','success');switchTab('users');}catch(e){showToast(e.message,'error');} };
+
+    // ===== PRODUCTS =====
+    async function loadAdminProducts(m) {
+      m.innerHTML = '<div class="flex items-center justify-between mb-3"><h2 style="font-weight:800">Manage Products</h2><button class="btn btn-primary" onclick="addProduct()">+ Add Product</button></div><div class="table-container"><table class="data-table" id="prodTable"><thead><tr><th>ID</th><th>Name</th><th>Brand</th><th>Category</th><th>Price</th><th>Stock</th><th>Actions</th></tr></thead><tbody></tbody></table></div>';
+      try {
+        const prods = await apiFetch('/api/products');
+        document.querySelector('#prodTable tbody').innerHTML = prods.map(p => `<tr>
+          <td>${p.Product_id}</td><td style="font-weight:600">${p.Product_name}</td><td>${p.brand}</td><td>${p.Category}</td>
+          <td>${formatPrice(p.price)}</td><td><span class="badge ${p.stock<20?'badge-cancelled':p.stock<50?'badge-pending':'badge-delivered'}">${p.stock}</span></td>
+          <td><button class="btn btn-sm btn-secondary" onclick='editProduct(${JSON.stringify(p).replace(/'/g,"\\'")})'>${ICONS.edit}</button> <button class="btn btn-sm btn-danger" onclick="deleteProduct(${p.Product_id})">${ICONS.trash}</button></td>
+        </tr>`).join('');
+      } catch(e) { m.innerHTML += '<p class="text-danger">'+e.message+'</p>'; }
+    }
+    function productForm(p={}) {
+      return `<div class="form-group"><label class="form-label">Name</label><input class="form-input" id="mPName" value="${p.Product_name||''}"></div>
+        <div class="form-group"><label class="form-label">Brand</label><input class="form-input" id="mPBrand" value="${p.brand||''}"></div>
+        <div class="form-group"><label class="form-label">Category</label><input class="form-input" id="mPCat" value="${p.Category||''}"></div>
+        <div class="form-group"><label class="form-label">Price (₹)</label><input type="number" class="form-input" id="mPPrice" value="${p.price||0}" step="0.01"></div>
+        <div class="form-group"><label class="form-label">Stock</label><input type="number" class="form-input" id="mPStock" value="${p.stock||0}"></div>
+        <div class="form-group"><label class="form-label">Weight</label><input class="form-input" id="mPWeight" value="${p.weight||''}"></div>
+        <div class="form-group"><label class="form-label">Image URL</label><input class="form-input" id="mPImg" value="${p.image_url||''}"></div>
+        <div class="form-group"><label class="form-label">Description</label><textarea class="form-input" id="mPDesc" rows="3">${p.description||''}</textarea></div>`;
+    }
+    function getProductFormData() { return {Product_name:document.getElementById('mPName').value,brand:document.getElementById('mPBrand').value,Category:document.getElementById('mPCat').value,price:document.getElementById('mPPrice').value,stock:document.getElementById('mPStock').value,weight:document.getElementById('mPWeight').value,image_url:document.getElementById('mPImg').value,description:document.getElementById('mPDesc').value}; }
+
+    window.addProduct = function() {
+      document.getElementById('modalTitle').textContent='Add Product';
+      document.getElementById('modalBody').innerHTML=productForm();
+      document.getElementById('modalSave').onclick=async()=>{try{await apiFetch('/api/products',{method:'POST',body:JSON.stringify(getProductFormData())});closeModal('crudModal');showToast('Product created','success');switchTab('products');}catch(e){showToast(e.message,'error');}};
+      openModal('crudModal');
+    };
+    window.editProduct = function(p) {
+      document.getElementById('modalTitle').textContent='Edit Product';
+      document.getElementById('modalBody').innerHTML=productForm(p);
+      document.getElementById('modalSave').onclick=async()=>{try{await apiFetch(`/api/products/${p.Product_id}`,{method:'PUT',body:JSON.stringify(getProductFormData())});closeModal('crudModal');showToast('Product updated','success');switchTab('products');}catch(e){showToast(e.message,'error');}};
+      openModal('crudModal');
+    };
+    window.deleteProduct = async function(id){if(!confirm('Delete this product?'))return;try{await apiFetch(`/api/products/${id}`,{method:'DELETE'});showToast('Product deleted','success');switchTab('products');}catch(e){showToast(e.message,'error');}};
+
+    // ===== VENDORS =====
+    async function loadVendors(m) {
+      m.innerHTML = '<div class="flex items-center justify-between mb-3"><h2 style="font-weight:800">Manage Vendors</h2><button class="btn btn-primary" onclick="addVendor()">+ Add Vendor</button></div><div class="table-container"><table class="data-table" id="vendTable"><thead><tr><th>ID</th><th>Name</th><th>Store</th><th>Location</th><th>Rating</th><th>Contact</th><th>Actions</th></tr></thead><tbody></tbody></table></div>';
+      try {
+        const v = await apiFetch('/api/vendors');
+        document.querySelector('#vendTable tbody').innerHTML = v.map(x=>`<tr><td>${x.Vendor_id}</td><td style="font-weight:600">${x.Vendor_name}</td><td>${x.store_name}</td><td>${x.location}</td><td>⭐ ${x.rating||'N/A'}</td><td>${x.contact||'-'}</td><td><button class="btn btn-sm btn-secondary" onclick='editVendor(${JSON.stringify(x)})'>${ICONS.edit}</button> <button class="btn btn-sm btn-danger" onclick="deleteVendor('${x.Vendor_id}')">${ICONS.trash}</button></td></tr>`).join('');
+      } catch(e) { m.innerHTML += '<p class="text-danger">'+e.message+'</p>'; }
+    }
+    window.addVendor = function() {
+      document.getElementById('modalTitle').textContent='Add Vendor';
+      document.getElementById('modalBody').innerHTML=`<div class="form-group"><label class="form-label">Vendor ID</label><input class="form-input" id="mVId" placeholder="V6"></div><div class="form-group"><label class="form-label">Name</label><input class="form-input" id="mVName"></div><div class="form-group"><label class="form-label">Store Name</label><input class="form-input" id="mVStore"></div><div class="form-group"><label class="form-label">Location</label><input class="form-input" id="mVLoc"></div><div class="form-group"><label class="form-label">Rating</label><input type="number" class="form-input" id="mVRating" value="4.0" step="0.1" min="0" max="5"></div><div class="form-group"><label class="form-label">Contact</label><input class="form-input" id="mVContact"></div>`;
+      document.getElementById('modalSave').onclick=async()=>{try{await apiFetch('/api/vendors',{method:'POST',body:JSON.stringify({Vendor_id:document.getElementById('mVId').value,Vendor_name:document.getElementById('mVName').value,store_name:document.getElementById('mVStore').value,location:document.getElementById('mVLoc').value,rating:document.getElementById('mVRating').value,contact:document.getElementById('mVContact').value})});closeModal('crudModal');showToast('Vendor created','success');switchTab('vendors');}catch(e){showToast(e.message,'error');}};
+      openModal('crudModal');
+    };
+    window.editVendor = function(v) {
+      document.getElementById('modalTitle').textContent='Edit Vendor';
+      document.getElementById('modalBody').innerHTML=`<div class="form-group"><label class="form-label">Name</label><input class="form-input" id="mVName" value="${v.Vendor_name}"></div><div class="form-group"><label class="form-label">Store Name</label><input class="form-input" id="mVStore" value="${v.store_name}"></div><div class="form-group"><label class="form-label">Location</label><input class="form-input" id="mVLoc" value="${v.location}"></div><div class="form-group"><label class="form-label">Rating</label><input type="number" class="form-input" id="mVRating" value="${v.rating||4}" step="0.1" min="0" max="5"></div><div class="form-group"><label class="form-label">Contact</label><input class="form-input" id="mVContact" value="${v.contact||''}"></div>`;
+      document.getElementById('modalSave').onclick=async()=>{try{await apiFetch(`/api/vendors/${v.Vendor_id}`,{method:'PUT',body:JSON.stringify({Vendor_name:document.getElementById('mVName').value,store_name:document.getElementById('mVStore').value,location:document.getElementById('mVLoc').value,rating:document.getElementById('mVRating').value,contact:document.getElementById('mVContact').value})});closeModal('crudModal');showToast('Vendor updated','success');switchTab('vendors');}catch(e){showToast(e.message,'error');}};
+      openModal('crudModal');
+    };
+    window.deleteVendor = async function(id){if(!confirm('Delete this vendor?'))return;try{await apiFetch(`/api/vendors/${id}`,{method:'DELETE'});showToast('Vendor deleted','success');switchTab('vendors');}catch(e){showToast(e.message,'error');}};
+
+    // ===== DEALS =====
+    async function loadAdminDeals(m) {
+      m.innerHTML = '<div class="flex items-center justify-between mb-3"><h2 style="font-weight:800">Manage Deals</h2><button class="btn btn-primary" onclick="addDeal()">+ Add Deal</button></div><div class="table-container"><table class="data-table"><thead><tr><th>ID</th><th>Product</th><th>Vendor</th><th>Price</th><th>Discount</th><th>Final</th><th>Period</th><th>Status</th><th>Actions</th></tr></thead><tbody id="dealsTbody"></tbody></table></div>';
+      try {
+        const deals = await apiFetch('/api/deals');
+        const now = new Date();
+        document.getElementById('dealsTbody').innerHTML = deals.map(d=>{
+          const end=new Date(d.End_date); const expired=end<now; const final=(d.Price-d.Price*d.Discount/100).toFixed(2);
+          return `<tr style="${expired?'opacity:0.5':''}"><td>${d.Deal_id}</td><td style="font-weight:600">${d.Product_name||d.Product_id}</td><td>${d.Vendor_name||d.Vendor_id}</td><td>₹${d.Price}</td><td><span class="badge badge-cancelled">-${d.Discount}%</span></td><td style="font-weight:700;color:var(--primary)">₹${final}</td><td style="font-size:0.8rem">${d.Start_date?.slice(0,10)||''} → ${d.End_date?.slice(0,10)||''}</td><td>${expired?'<span class="badge badge-cancelled">Expired</span>':'<span class="badge badge-delivered">Active</span>'}</td><td><button class="btn btn-sm btn-secondary" onclick='editDeal(${JSON.stringify(d)})'>${ICONS.edit}</button> <button class="btn btn-sm btn-danger" onclick="deleteDeal(${d.Deal_id})">${ICONS.trash}</button></td></tr>`;
+        }).join('');
+      } catch(e) { m.innerHTML += '<p class="text-danger">'+e.message+'</p>'; }
+    }
+    function dealForm(d={}) {
+      return `<div class="form-group"><label class="form-label">Product ID</label><input type="number" class="form-input" id="mDProd" value="${d.Product_id||''}"></div>
+        <div class="form-group"><label class="form-label">Vendor ID</label><input class="form-input" id="mDVend" value="${d.Vendor_id||''}"></div>
+        <div class="form-group"><label class="form-label">Price</label><input type="number" class="form-input" id="mDPrice" value="${d.Price||''}" step="0.01"></div>
+        <div class="form-group"><label class="form-label">Discount %</label><input type="number" class="form-input" id="mDDisc" value="${d.Discount||''}" min="0" max="100"></div>
+        <div class="form-group"><label class="form-label">Start Date</label><input type="date" class="form-input" id="mDStart" value="${(d.Start_date||'').slice(0,10)}"></div>
+        <div class="form-group"><label class="form-label">End Date</label><input type="date" class="form-input" id="mDEnd" value="${(d.End_date||'').slice(0,10)}"></div>`;
+    }
+    function getDealFormData(){return{Product_id:document.getElementById('mDProd').value,Vendor_id:document.getElementById('mDVend').value,Price:document.getElementById('mDPrice').value,Discount:document.getElementById('mDDisc').value,Start_date:document.getElementById('mDStart').value,End_date:document.getElementById('mDEnd').value};}
+
+    window.addDeal=function(){document.getElementById('modalTitle').textContent='Add Deal';document.getElementById('modalBody').innerHTML=dealForm();document.getElementById('modalSave').onclick=async()=>{try{await apiFetch('/api/deals',{method:'POST',body:JSON.stringify(getDealFormData())});closeModal('crudModal');showToast('Deal created','success');switchTab('deals');}catch(e){showToast(e.message,'error');}};openModal('crudModal');};
+    window.editDeal=function(d){document.getElementById('modalTitle').textContent='Edit Deal';document.getElementById('modalBody').innerHTML=dealForm(d);document.getElementById('modalSave').onclick=async()=>{try{await apiFetch(`/api/deals/${d.Deal_id}`,{method:'PUT',body:JSON.stringify(getDealFormData())});closeModal('crudModal');showToast('Deal updated','success');switchTab('deals');}catch(e){showToast(e.message,'error');}};openModal('crudModal');};
+    window.deleteDeal=async function(id){if(!confirm('Delete?'))return;try{await apiFetch(`/api/deals/${id}`,{method:'DELETE'});showToast('Deal deleted','success');switchTab('deals');}catch(e){showToast(e.message,'error');}};
+
+    // ===== ORDERS =====
+    async function loadAdminOrders(m) {
+      m.innerHTML = '<h2 style="font-weight:800;margin-bottom:24px">Manage Orders</h2><div class="table-container"><table class="data-table"><thead><tr><th>ID</th><th>Customer</th><th>Amount</th><th>Date</th><th>Status</th><th>Items</th><th>Actions</th></tr></thead><tbody id="ordersTbody"></tbody></table></div>';
+      try {
+        const orders = await apiFetch('/api/orders/all');
+        document.getElementById('ordersTbody').innerHTML = orders.map(o=>`<tr>
+          <td>#${o.Order_id}</td><td style="font-weight:600">${o.User_Name||'User '+o.User_id}</td><td style="font-weight:700">${formatPrice(o.Amount)}</td>
+          <td>${o.Order_Date?new Date(o.Order_Date).toLocaleDateString():'-'}</td>
+          <td><select class="form-input" style="padding:4px 8px;width:auto;font-size:0.8rem" onchange="updateOrderStatus(${o.Order_id},this.value)">
+            ${['pending','confirmed','shipped','delivered','cancelled'].map(s=>`<option ${(o.status||'pending')===s?'selected':''}>${s}</option>`).join('')}
+          </select></td>
+          <td style="font-size:0.8rem">${(o.items||[]).map(i=>i.Product_Name+'×'+i.Quantity).join(', ')||'-'}</td>
+          <td><span class="badge badge-${o.status||'pending'}">${o.status||'pending'}</span></td>
+        </tr>`).join('');
+      } catch(e) { m.innerHTML += '<p class="text-danger">'+e.message+'</p>'; }
+    }
+    window.updateOrderStatus = async function(id, status) {
+      try { await apiFetch(`/api/orders/${id}/status`,{method:'PUT',body:JSON.stringify({status})}); showToast('Status updated','success'); } catch(e) { showToast(e.message,'error'); }
+    };
+
+    // ===== ANALYTICS =====
+    async function loadAnalytics(m) {
+      m.innerHTML = '<h2 style="font-weight:800;margin-bottom:24px">Analytics</h2><div class="grid grid-2 mb-3"><div class="chart-container"><h3>Revenue Over Time</h3><canvas id="aRevChart"></canvas></div><div class="chart-container"><h3>Top Selling Products</h3><canvas id="aTopChart"></canvas></div></div><div class="chart-container"><h3>Inventory Status</h3><div id="inventoryGrid"></div></div>';
+      try {
+        const [rev, top, inv] = await Promise.all([apiFetch('/api/analytics/revenue-chart'),apiFetch('/api/analytics/top-products'),apiFetch('/api/analytics/inventory')]);
+
+        charts.aRev = new Chart(document.getElementById('aRevChart'),{type:'line',data:{labels:rev.map(r=>r.month),datasets:[{label:'Revenue (₹)',data:rev.map(r=>r.revenue),borderColor:'#16a34a',backgroundColor:'rgba(22,163,74,0.1)',fill:true,tension:0.4}]},options:{responsive:true}});
+        charts.aTop = new Chart(document.getElementById('aTopChart'),{type:'bar',data:{labels:top.map(t=>t.Product_Name),datasets:[{label:'Units Sold',data:top.map(t=>t.total_sold),backgroundColor:['#16a34a','#3b82f6','#f59e0b','#ef4444','#8b5cf6']}]},options:{responsive:true,indexAxis:'y'}});
+
+        document.getElementById('inventoryGrid').innerHTML = `<table class="data-table" style="margin-top:16px"><thead><tr><th>Product</th><th>Brand</th><th>Stock</th><th>Status</th></tr></thead><tbody>${inv.map(p=>`<tr><td style="font-weight:600">${p.Product_name}</td><td>${p.brand}</td><td>${p.stock}</td><td><span class="badge ${p.status==='high'?'badge-delivered':p.status==='medium'?'badge-pending':p.status==='low'?'badge-cancelled':'badge-cancelled'}">${p.status==='out_of_stock'?'Out of Stock':p.status}</span></td></tr>`).join('')}</tbody></table>`;
+      } catch(e) { m.innerHTML += '<p class="text-danger">'+e.message+'</p>'; }
+    }
+  </script>
+</body>
+</html>
